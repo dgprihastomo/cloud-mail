@@ -13,30 +13,11 @@ import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
 import { notifyMailWs } from '../websocket/notify';
+import forwardMappingUtils from '../utils/forward-mapping-utils';
 
 export async function email(message, env, ctx) {
 
 	try {
-
-		// --- [ELEGANT DYNAMIC FORWARDING MULAI DI SINI] ---
-		if (env.FORWARD_MAPPING) {
-			try {
-				// Cek apakah Cloudflare sudah mengubahnya jadi Object, atau masih berupa String
-				const rules = typeof env.FORWARD_MAPPING === 'string'
-					? JSON.parse(env.FORWARD_MAPPING)
-					: env.FORWARD_MAPPING;
-
-				const targetForward = rules[message.to];
-
-				if (targetForward) {
-					await message.forward(targetForward);
-					console.log(`[Dynamic Rule] Berhasil forward ${message.to} ke ${targetForward}`);
-				}
-			} catch (parseErr) {
-				console.error('Format FORWARD_MAPPING di Environment Variables bermasalah:', parseErr);
-			}
-		}
-		// --- [ELEGANT DYNAMIC FORWARDING SELESAI] ---
 
 		const {
 			receive,
@@ -44,6 +25,7 @@ export async function email(message, env, ctx) {
 			tgBotStatus,
 			forwardStatus,
 			forwardEmail,
+			forwardMapping,
 			webhookStatus,
 			webhookUrl,
 			webhookRetry,
@@ -81,6 +63,26 @@ export async function email(message, env, ctx) {
 		if (blockFlag) {
 			message.setReject('Message rejected');
 			return;
+		}
+
+		const forwardedTargets = new Set();
+		const mappingResult = forwardMappingUtils.resolveForwardTargets({
+			toEmail: message.to,
+			forwardMapping,
+			envForwardMapping: env.FORWARD_MAPPING,
+			getBaseEmail: emailUtils.getBaseEmail
+		});
+
+		if (mappingResult.targets.length > 0) {
+			await Promise.allSettled(mappingResult.targets.map(async target => {
+				forwardedTargets.add(target.toLowerCase());
+				try {
+					await message.forward(target);
+					console.log(`[Forward Mapping:${mappingResult.source}] ${message.to} -> ${target}`);
+				} catch (e) {
+					console.error(`[Forward Mapping] 转发邮箱 ${target} 失败：`, e);
+				}
+			}));
 		}
 
 		let account = await accountService.selectByEmailIncludeDel({ env: env }, message.to);
@@ -201,7 +203,8 @@ export async function email(message, env, ctx) {
 		//转发到其他邮箱
 		if (forwardStatus === settingConst.forwardStatus.OPEN && forwardEmail) {
 
-			const emails = forwardEmail.split(',');
+			const emails = forwardMappingUtils.normalizeEmailList(forwardEmail)
+				.filter(target => !forwardedTargets.has(target));
 
 			await Promise.all(emails.map(async email => {
 

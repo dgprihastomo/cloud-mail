@@ -28,6 +28,7 @@ import forwardMime from '../utils/forward-mime';
 import verifyUtils from '../utils/verify-utils';
 import { notifyMailWsFromContext } from '../websocket/notify';
 import proxyService from './proxy-service';
+import forwardMappingUtils from '../utils/forward-mapping-utils';
 
 const emailService = {
 
@@ -1093,7 +1094,57 @@ const emailService = {
 	//站内邮件不经过 email 事件，在这里按转发规则推送
 	async forwardOnSiteEmail(c, emailRowList, { sendParams }) {
 
-		const { tgBotStatus, tgChatId, forwardStatus, forwardEmail, webhookStatus, webhookUrl, webhookRetry, webhookSecret, ruleEmail, ruleType } = await settingService.query(c);
+		const { tgBotStatus, tgChatId, forwardStatus, forwardEmail, forwardMapping, webhookStatus, webhookUrl, webhookRetry, webhookSecret, ruleEmail, ruleType } = await settingService.query(c);
+
+		const forwardedTargets = new Set();
+		const hasForwardBinding = Boolean(c.env.forward);
+		let cachedCfAttachments = null;
+		const getCfAttachments = async () => {
+			if (!cachedCfAttachments) {
+				cachedCfAttachments = await this.toCloudflareAttachments(sendParams.attachments || []);
+			}
+			return cachedCfAttachments;
+		};
+
+		if (hasForwardBinding && emailRowList.length > 0) {
+			const targetEmailRows = new Map();
+
+			for (const row of emailRowList) {
+				const mappingResult = forwardMappingUtils.resolveForwardTargets({
+					toEmail: row.toEmail,
+					forwardMapping,
+					envForwardMapping: c.env.FORWARD_MAPPING,
+					getBaseEmail: emailUtils.getBaseEmail
+				});
+
+				for (const target of mappingResult.targets) {
+					if (!targetEmailRows.has(target)) {
+						targetEmailRows.set(target, []);
+					}
+					targetEmailRows.get(target).push({ address: row.toEmail, name: row.toName || '' });
+				}
+			}
+
+			if (targetEmailRows.size > 0) {
+				const attachments = await getCfAttachments();
+				await Promise.allSettled(Array.from(targetEmailRows.entries()).map(async ([target, receiveList]) => {
+					forwardedTargets.add(target.toLowerCase());
+					const params = {
+						...sendParams,
+						attachments,
+						receiveEmail: receiveList
+					};
+					try {
+						const result = await forwardMime.send(c.env.forward, params, target);
+						if (result?.error) {
+							console.error(`[Forward Mapping] 转发邮箱 ${target} 失败：`, result.error);
+						}
+					} catch (e) {
+						console.error(`[Forward Mapping] 转发邮箱 ${target} 失败：`, e);
+					}
+				}));
+			}
+		}
 
 		if (ruleType === settingConst.ruleType.RULE) {
 			const userIds = [...new Set(emailRowList.map(row => row.userId).filter(Boolean))];
@@ -1122,27 +1173,31 @@ const emailService = {
 		}
 
 		//转发到其他邮箱。发件人用站内实际发件人，信头收件人保留原收件人，信封送到已验证地址。
-		if (forwardStatus === settingConst.forwardStatus.OPEN && forwardEmail && emailRowList.length > 0) {
+		if (hasForwardBinding && forwardStatus === settingConst.forwardStatus.OPEN && forwardEmail && emailRowList.length > 0) {
 
-			const addresses = forwardEmail.split(',').map(address => address.trim()).filter(Boolean);
-			const params = {
-				...sendParams,
-				attachments: await this.toCloudflareAttachments(sendParams.attachments || []),
-				receiveEmail: emailRowList.map(row => ({ address: row.toEmail, name: row.toName || '' })).filter(item => item.address)
-			};
+			const addresses = forwardMappingUtils.normalizeEmailList(forwardEmail)
+				.filter(address => !forwardedTargets.has(address));
 
-			await Promise.all(addresses.map(async address => {
+			if (addresses.length > 0) {
+				const params = {
+					...sendParams,
+					attachments: await getCfAttachments(),
+					receiveEmail: emailRowList.map(row => ({ address: row.toEmail, name: row.toName || '' })).filter(item => item.address)
+				};
 
-				try {
-					const result = await forwardMime.send(c.env.forward, params, address);
-					if (result?.error) {
-						console.error(`转发邮箱 ${address} 失败：`, result.error);
+				await Promise.all(addresses.map(async address => {
+
+					try {
+						const result = await forwardMime.send(c.env.forward, params, address);
+						if (result?.error) {
+							console.error(`转发邮箱 ${address} 失败：`, result.error);
+						}
+					} catch (e) {
+						console.error(`转发邮箱 ${address} 失败：`, e);
 					}
-				} catch (e) {
-					console.error(`转发邮箱 ${address} 失败：`, e);
-				}
 
-			}));
+				}));
+			}
 
 		}
 

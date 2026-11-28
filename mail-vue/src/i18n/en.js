@@ -393,6 +393,21 @@ const en = {
     clientId: 'Client ID',
     clientSecret: 'Client Secret',
     notOwner: 'Base email does not belong to you',
+    forwardMapping: 'Address forwarding mapping',
+    forwardMappingDesc: 'Route specific incoming addresses (including +tag aliases) to one or more verified Cloudflare forwarding destinations, with optional default fallback.',
+    forwardMappingRulesTitle: 'Address rules',
+    addMappingRule: 'Add rule',
+    sourceEmailPlaceholder: 'Incoming address (e.g. info@domain.com)',
+    forwardMappingDefault: 'Default fallback targets',
+    forwardMappingDefaultDesc: 'Used when an incoming address does not match any rule above. Leave empty to skip unmapped addresses.',
+    forwardMappingDefaultPlaceholder: 'Optional fallback emails, separated by commas',
+    envFallbackActive: 'Env fallback',
+    envFallbackNotice: 'Currently using env.FORWARD_MAPPING as fallback. Save rules here to manage forwarding directly from System Settings.',
+    importEnvMapping: 'Import from env',
+    defaultFallbackShort: 'default',
+    invalidSourceEmail: 'Invalid source email: {email}',
+    duplicateSourceEmail: 'Duplicate source email: {email}',
+    emptyTargetEmail: 'Please add at least one valid target email for {email}',
 }
 
 export default en

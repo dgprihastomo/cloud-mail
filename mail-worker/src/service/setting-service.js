@@ -10,12 +10,14 @@ import {t} from '../i18n/i18n'
 import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
 import domainUtils from '../utils/domain-uitls';
+import forwardMappingUtils from '../utils/forward-mapping-utils';
 
 const settingService = {
 
 	async refresh(c) {
 		const settingRow = await orm(c).select().from(setting).get();
 		settingRow.resendTokens = JSON.parse(settingRow.resendTokens);
+		settingRow.forwardMapping = forwardMappingUtils.parseRaw(settingRow.forwardMapping);
 		settingRow.r2Domain = '';
 		c.set('setting', settingRow);
 		await c.env.kv.put(KvConst.SETTING, JSON.stringify(settingRow));
@@ -65,6 +67,7 @@ const settingService = {
 
 		setting.emailPrefixFilter = setting.emailPrefixFilter.split(",").filter(Boolean);
 		setting.autoRefresh = Number(setting.autoRefresh) === 1 ? 1 : 2; // 1 关闭，2 开启
+		setting.forwardMapping = forwardMappingUtils.parseRaw(setting.forwardMapping);
 
 		c.set?.('setting', setting);
 		return setting;
@@ -88,6 +91,10 @@ const settingService = {
 		settingRow.tgBotToken = settingRow.tgBotToken ? `${settingRow.tgBotToken.slice(0, 20)}******` : null;
 		settingRow.hasR2 = !!c.env.r2
 		settingRow.hasCfEmail = !!c.env.email
+		settingRow.hasEnvForwardMapping = Boolean(c.env.FORWARD_MAPPING)
+		settingRow.envForwardMapping = c.env.FORWARD_MAPPING
+			? forwardMappingUtils.parseLegacyForwardMapping(c.env.FORWARD_MAPPING)
+			: {}
 
 		let regVerifyOpen = false
 		let addVerifyOpen = false
@@ -134,6 +141,20 @@ const settingService = {
 		}
 
 		params.resendTokens = JSON.stringify(resendTokens);
+
+		if (params.forwardMapping !== undefined) {
+			if (forwardMappingUtils.isForwardMappingConfigured(params.forwardMapping)) {
+				params.forwardMapping = JSON.stringify(
+					forwardMappingUtils.normalizeForwardMapping(params.forwardMapping)
+				);
+			} else if (forwardMappingUtils.isForwardMappingConfigured(settingData.forwardMapping)) {
+				params.forwardMapping = JSON.stringify(
+					forwardMappingUtils.normalizeForwardMapping(settingData.forwardMapping)
+				);
+			} else {
+				params.forwardMapping = '{}';
+			}
+		}
 
 		if (params.autoRefresh !== undefined) {
 			params.autoRefresh = Number(params.autoRefresh) === 1 ? 1 : 2;

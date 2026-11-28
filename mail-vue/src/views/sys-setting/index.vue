@@ -242,6 +242,20 @@
                 </div>
               </div>
               <div class="setting-item">
+                <div>
+                  <span>{{ $t('forwardMapping') }}</span>
+                  <el-tooltip effect="dark" :content="$t('forwardMappingDesc')">
+                    <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+                  </el-tooltip>
+                </div>
+                <div class="forward">
+                  <span>{{ forwardMappingStatusText }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openForwardMappingSetting">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
                 <div><span>{{ $t('webhook') }}</span></div>
                 <div class="forward">
                   <span>{{ setting.webhookStatus === 0 ? $t('enabled') : $t('disabled') }}</span>
@@ -656,6 +670,84 @@
         </template>
       </el-dialog>
       <el-dialog
+          v-model="forwardMappingShow"
+          class="forward-dialog forward-mapping-dialog"
+      >
+        <template #header>
+          <div class="forward-head">
+            <span class="forward-set-title">{{ $t('forwardMapping') }}</span>
+            <el-tooltip effect="dark" :content="$t('forwardMappingDesc')">
+              <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+            </el-tooltip>
+          </div>
+        </template>
+        <div class="forward-mapping-body">
+          <div v-if="!isForwardMappingConfigured && setting.hasEnvForwardMapping" class="env-fallback-banner">
+            <span>{{ $t('envFallbackNotice') }}</span>
+            <el-button size="small" type="primary" plain @click="importEnvForwardMapping">
+              {{ $t('importEnvMapping') }}
+            </el-button>
+          </div>
+          <div class="mapping-section-header">
+            <span>{{ $t('forwardMappingRulesTitle') }}</span>
+            <el-button size="small" type="primary" plain @click="addForwardMappingRule">
+              <Icon icon="material-symbols:add-rounded" width="16" height="16"/>
+              <span>{{ $t('addMappingRule') }}</span>
+            </el-button>
+          </div>
+          <div class="mapping-rules-list">
+            <div v-for="(row, idx) in forwardMappingRules" :key="idx" class="mapping-rule-row">
+              <el-input
+                  v-model="row.source"
+                  :placeholder="$t('sourceEmailPlaceholder')"
+                  class="mapping-source-input"
+                  clearable
+              />
+              <el-input-tag
+                  v-model="row.targets"
+                  tag-type="warning"
+                  :placeholder="$t('otherEmailInputDesc')"
+                  class="mapping-targets-input"
+                  @add-tag="(val) => mappingTargetAddTag(row, val)"
+              />
+              <el-button
+                  class="mapping-del-btn"
+                  type="danger"
+                  link
+                  @click="removeForwardMappingRule(idx)"
+              >
+                <Icon icon="material-symbols:delete-outline-rounded" width="20" height="20"/>
+              </el-button>
+            </div>
+          </div>
+          <div class="mapping-default-section">
+            <div class="mapping-section-header">
+              <span>
+                {{ $t('forwardMappingDefault') }}
+                <el-tooltip effect="dark" :content="$t('forwardMappingDefaultDesc')">
+                  <Icon class="warning" icon="fe:warning" width="16" height="16"/>
+                </el-tooltip>
+              </span>
+            </div>
+            <el-input-tag
+                v-model="forwardMappingDefaultTargets"
+                tag-type="info"
+                :placeholder="$t('forwardMappingDefaultPlaceholder')"
+                @add-tag="mappingDefaultAddTag"
+            />
+          </div>
+        </div>
+        <template #footer>
+          <div class="dialog-footer">
+            <el-switch v-model="forwardMappingEnabled" :active-value="true" :inactive-value="false"
+                       :active-text="$t('enable')" :inactive-text="$t('disable')"/>
+            <el-button :loading="settingLoading" type="primary" @click="forwardMappingSave">
+              {{ $t('save') }}
+            </el-button>
+          </div>
+        </template>
+      </el-dialog>
+      <el-dialog
           v-model="webhookShow"
           class="forward-dialog"
           @closed="webhookFormatShow = false"
@@ -966,6 +1058,7 @@ const turnstileShow = ref(false)
 const tgSettingShow = ref(false)
 const noticePopupShow = ref(false)
 const thirdEmailShow = ref(false)
+const forwardMappingShow = ref(false)
 const webhookShow = ref(false)
 const forwardRulesShow = ref(false)
 const emailPrefixShow = ref(false)
@@ -1054,6 +1147,9 @@ const tgBotStatus = ref(0)
 const tgBotToken = ref('')
 const forwardEmail = ref([])
 const forwardStatus = ref(0)
+const forwardMappingEnabled = ref(false)
+const forwardMappingRules = ref([])
+const forwardMappingDefaultTargets = ref([])
 const webhookUrl = ref('')
 const webhookStatus = ref(1)
 const webhookRetry = ref(0)
@@ -1259,6 +1355,31 @@ function previewNoticePopup() {
   uiStore.previewNotice({...noticeForm})
 }
 
+const isForwardMappingConfigured = computed(() => {
+  const fm = setting.value.forwardMapping
+  return Boolean(
+    fm && (
+      typeof fm.enabled === 'boolean' ||
+      (fm.rules && Object.keys(fm.rules).length > 0) ||
+      (Array.isArray(fm.defaultTargets) && fm.defaultTargets.length > 0)
+    )
+  )
+})
+
+const forwardMappingStatusText = computed(() => {
+  const fm = setting.value.forwardMapping
+  if (isForwardMappingConfigured.value) {
+    if (!fm.enabled) return t('disabled')
+    const count = Object.keys(fm.rules || {}).length
+    const hasDefault = Array.isArray(fm.defaultTargets) && fm.defaultTargets.length > 0
+    return `${t('enabled')} (${count}${hasDefault ? ' + ' + t('defaultFallbackShort') : ''})`
+  }
+  if (setting.value.hasEnvForwardMapping) {
+    return t('envFallbackActive')
+  }
+  return t('disabled')
+})
+
 function openThirdEmailSetting() {
   forwardEmail.value = []
   forwardStatus.value = setting.value.forwardStatus
@@ -1390,6 +1511,119 @@ function forwardEmailSave() {
     forwardEmail: forwardEmail.value + ''
   }
   editSetting(form)
+}
+
+function normalizeEmailTags(targetList, val) {
+  const emails = Array.from(new Set(
+    String(val || '').split(/[,，]/).map(item => item.trim().toLowerCase()).filter(Boolean)
+  ))
+  targetList.splice(targetList.length - 1, 1)
+  emails.forEach(email => {
+    if (isEmail(email) && !targetList.includes(email)) {
+      targetList.push(email)
+    }
+  })
+}
+
+function mappingTargetAddTag(row, val) {
+  normalizeEmailTags(row.targets, val)
+}
+
+function mappingDefaultAddTag(val) {
+  normalizeEmailTags(forwardMappingDefaultTargets.value, val)
+}
+
+function addForwardMappingRule() {
+  forwardMappingRules.value.push({ source: '', targets: [] })
+}
+
+function removeForwardMappingRule(idx) {
+  forwardMappingRules.value.splice(idx, 1)
+  if (forwardMappingRules.value.length === 0) {
+    forwardMappingRules.value.push({ source: '', targets: [] })
+  }
+}
+
+function openForwardMappingSetting() {
+  const fm = setting.value.forwardMapping || {}
+  forwardMappingEnabled.value = typeof fm.enabled === 'boolean' ? fm.enabled : false
+  const rulesObj = fm.rules && typeof fm.rules === 'object' ? fm.rules : {}
+  const entries = Object.entries(rulesObj).map(([source, targets]) => ({
+    source,
+    targets: Array.isArray(targets) ? [...targets] : []
+  }))
+  forwardMappingRules.value = entries.length > 0 ? entries : [{ source: '', targets: [] }]
+  forwardMappingDefaultTargets.value = Array.isArray(fm.defaultTargets) ? [...fm.defaultTargets] : []
+  forwardMappingShow.value = true
+}
+
+function importEnvForwardMapping() {
+  const envRules = setting.value.envForwardMapping || {}
+  const defaultList = []
+  const imported = []
+  Object.entries(envRules).forEach(([source, targets]) => {
+    const cleanTargets = Array.isArray(targets) ? [...targets] : []
+    if (source === '*' || source === 'default') {
+      cleanTargets.forEach(item => {
+        if (!defaultList.includes(item)) defaultList.push(item)
+      })
+    } else if (cleanTargets.length > 0) {
+      imported.push({ source, targets: cleanTargets })
+    }
+  })
+  forwardMappingRules.value = imported.length > 0 ? imported : [{ source: '', targets: [] }]
+  forwardMappingDefaultTargets.value = defaultList
+  forwardMappingEnabled.value = true
+}
+
+function forwardMappingSave() {
+  const rules = {}
+  for (const row of forwardMappingRules.value) {
+    const source = String(row.source || '').trim().toLowerCase()
+    const cleanTargets = Array.from(new Set(
+      (row.targets || []).map(item => String(item || '').trim().toLowerCase()).filter(item => isEmail(item) && item !== source)
+    ))
+    if (!source && cleanTargets.length === 0) {
+      continue
+    }
+    if (!source || !isEmail(source)) {
+      ElMessage({
+        message: t('invalidSourceEmail', { email: row.source || '-' }),
+        type: 'warning',
+        plain: true
+      })
+      return
+    }
+    if (rules[source]) {
+      ElMessage({
+        message: t('duplicateSourceEmail', { email: source }),
+        type: 'warning',
+        plain: true
+      })
+      return
+    }
+    if (cleanTargets.length === 0) {
+      ElMessage({
+        message: t('emptyTargetEmail', { email: source }),
+        type: 'warning',
+        plain: true
+      })
+      return
+    }
+    rules[source] = cleanTargets
+  }
+
+  const defaultTargets = Array.from(new Set(
+    (forwardMappingDefaultTargets.value || []).map(item => String(item || '').trim().toLowerCase()).filter(isEmail)
+  ))
+
+  editSetting({
+    forwardMapping: {
+      enabled: Boolean(forwardMappingEnabled.value),
+      rules,
+      defaultTargets
+    }
+  })
 }
 
 function webhookSave() {
@@ -1685,6 +1919,9 @@ function change(e) {
   delete settingForm.s3SecretKey
   delete settingForm.tgBotToken
   delete settingForm.resendTokens
+  delete settingForm.forwardMapping
+  delete settingForm.hasEnvForwardMapping
+  delete settingForm.envForwardMapping
   editSetting(settingForm, false)
 }
 
@@ -1727,6 +1964,7 @@ function editSetting(settingForm, refreshStatus = true) {
     turnstileShow.value = false
     tgSettingShow.value = false
     thirdEmailShow.value = false
+    forwardMappingShow.value = false
     webhookShow.value = false
     forwardRulesShow.value = false
     addVerifyCountShow.value = false
@@ -2009,6 +2247,86 @@ function editSetting(settingForm, refreshStatus = true) {
     width: calc(100% - 40px) !important;
     margin-right: 20px !important;
     margin-left: 20px !important;
+  }
+}
+
+:deep(.forward-mapping-dialog.el-dialog) {
+  width: 640px !important;
+  @media (max-width: 680px) {
+    width: calc(100% - 40px) !important;
+    margin-right: 20px !important;
+    margin-left: 20px !important;
+  }
+}
+
+.forward-mapping-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .env-fallback-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--el-fill-color-light);
+    font-size: 13px;
+    line-height: 1.4;
+    @media (max-width: 540px) {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+
+  .mapping-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+  }
+
+  .mapping-rules-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 280px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+
+  .mapping-rule-row {
+    display: grid;
+    grid-template-columns: 200px 1fr auto;
+    gap: 8px;
+    align-items: start;
+    @media (max-width: 580px) {
+      grid-template-columns: 1fr auto;
+      .mapping-source-input {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+
+  .mapping-del-btn {
+    padding: 4px;
+    margin-top: 2px;
+  }
+
+  .mapping-default-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--el-border-color-lighter);
   }
 }
 
