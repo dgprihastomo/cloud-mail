@@ -397,7 +397,7 @@ const zh = {
     forwardMappingDesc: '按收件地址（支持 +tag 别名）将邮件路由到一个或多个已在 Cloudflare 验证的目标邮箱，并支持默认兜底目标。',
     forwardMappingRulesTitle: '地址映射规则',
     addMappingRule: '添加规则',
-    sourceEmailPlaceholder: '收件地址 (例如 info@domain.com)',
+    sourceEmailPlaceholder: "收件地址 (例如 info{'@'}domain.com)",
     forwardMappingDefault: '默认兜底目标',
     forwardMappingDefaultDesc: '当收件地址未匹配上方任何规则时转发到此列表，留空则不转发未匹配地址。',
     forwardMappingDefaultPlaceholder: '可选兜底邮箱，多个用逗号分隔',

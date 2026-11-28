@@ -397,7 +397,7 @@ const en = {
     forwardMappingDesc: 'Route specific incoming addresses (including +tag aliases) to one or more verified Cloudflare forwarding destinations, with optional default fallback.',
     forwardMappingRulesTitle: 'Address rules',
     addMappingRule: 'Add rule',
-    sourceEmailPlaceholder: 'Incoming address (e.g. info@domain.com)',
+    sourceEmailPlaceholder: "Incoming address (e.g. info{'@'}domain.com)",
     forwardMappingDefault: 'Default fallback targets',
     forwardMappingDefaultDesc: 'Used when an incoming address does not match any rule above. Leave empty to skip unmapped addresses.',
     forwardMappingDefaultPlaceholder: 'Optional fallback emails, separated by commas',
